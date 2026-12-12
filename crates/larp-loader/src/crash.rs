@@ -10,6 +10,8 @@
 //! and appended to the crash log, with the title's last debug output, which
 //! often states the reason. Panics of ours go to the crash log too.
 
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{
     EXCEPTION_ACCESS_VIOLATION, EXCEPTION_BREAKPOINT, EXCEPTION_ILLEGAL_INSTRUCTION,
@@ -17,8 +19,12 @@ use windows_sys::Win32::Foundation::{
 };
 
 use windows_sys::Win32::System::Diagnostics::Debug::{
-    AddVectoredExceptionHandler, CONTEXT, EXCEPTION_POINTERS, M128A, RtlLookupFunctionEntry,
-    RtlVirtualUnwind, SetUnhandledExceptionFilter, UNW_FLAG_NHANDLER,
+    AddVectoredExceptionHandler, CONTEXT, EXCEPTION_POINTERS, M128A, MiniDumpIgnoreInaccessibleMemory,
+    MiniDumpWithAvxXStateContext, MiniDumpWithCodeSegs, MiniDumpWithDataSegs,
+    MiniDumpWithFullMemory, MiniDumpWithFullMemoryInfo, MiniDumpWithHandleData,
+    MiniDumpWithModuleHeaders, MiniDumpWithProcessThreadData, MiniDumpWithThreadInfo,
+    MiniDumpWithUnloadedModules, MiniDumpWriteDump, MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE,
+    RtlLookupFunctionEntry, RtlVirtualUnwind, SetUnhandledExceptionFilter, UNW_FLAG_NHANDLER,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -31,31 +37,146 @@ const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 pub(crate) const MAX_FRAMES: usize = 40;
 
 /// The file crash reports are appended to, besides being printed.
-static LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+/// The whole-process dump taken for the first fatal report.
+static SNAPSHOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+/// One writer at a time, so two threads finding the same failure agree on it.
+static SNAPSHOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A complete user-mode snapshot: every thread's context and stack, every
+/// mapped module, handles, the memory map, and all readable memory. The
+/// D3D12 removal report is written beside it in `crashes.log`.
+const SNAPSHOT_TYPE: MINIDUMP_TYPE = MiniDumpWithFullMemory
+    | MiniDumpWithFullMemoryInfo
+    | MiniDumpWithHandleData
+    | MiniDumpWithProcessThreadData
+    | MiniDumpWithThreadInfo
+    | MiniDumpWithUnloadedModules
+    | MiniDumpWithCodeSegs
+    | MiniDumpWithDataSegs
+    | MiniDumpWithModuleHeaders
+    | MiniDumpWithAvxXStateContext
+    | MiniDumpIgnoreInaccessibleMemory;
 
 /// Also appends every unhandled-exception report and panic to `file`, so a
 /// crash can be read after the console is gone.
-pub fn log_crashes_to(file: std::path::PathBuf) {
+pub fn log_crashes_to(file: PathBuf) {
     if LOG.set(file).is_ok() {
         let print = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             print(info);
-            append_to_log(&format!(
+            let snapshot = take_snapshot(None);
+            let mut text = format!(
                 "larp: panic on thread {:?}: {info}\n{}",
                 std::thread::current().name().unwrap_or("?"),
                 title_output()
-            ));
+            );
+            if let Some(path) = snapshot.as_deref() {
+                let line = format!("  crash snapshot: {}\n", path.display());
+                eprint!("{line}");
+                text.push_str(&line);
+                write_snapshot_text(path, &text);
+            }
+            append_to_log(&text);
         }));
     }
 }
 
 /// Appends a failure that is not an exception (the host GPU's) to the crash
-/// log, with the title's last debug output, and prints it.
+/// log, with the title's last debug output and a complete process snapshot,
+/// and prints it.
 pub fn log_crash(text: &str) {
-    let text = format!("{text}
+    let snapshot = take_snapshot(None);
+    let mut text = format!("{text}
 {}", title_output());
+    if let Some(path) = snapshot.as_deref() {
+        let line = format!("  crash snapshot: {}\n", path.display());
+        eprint!("{line}");
+        text.push_str(&line);
+        write_snapshot_text(path, &text);
+    }
     eprint!("{text}");
     append_to_log(&text);
+}
+
+/// Where snapshots go: `LARP_CRASH_SNAPSHOT_DIR`, else beside the cache,
+/// else beside the crash log. A full dump is large; the cache's drive is
+/// the usual place.
+fn snapshot_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("LARP_CRASH_SNAPSHOT_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(cache) = std::env::var_os("LARP_CACHE_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(cache).join("crash-snapshots"));
+    }
+    LOG.get().map(|file| file.with_file_name("crash-snapshots"))
+}
+
+/// Writes the dump once per process. `info` is the native exception when
+/// there is one; host GPU failures have none, so their full report is the
+/// text in `crashes.log` and the process state around it is in the dump.
+fn take_snapshot(info: Option<*const EXCEPTION_POINTERS>) -> Option<PathBuf> {
+    let _one = SNAPSHOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(path) = SNAPSHOT.get() {
+        return Some(path.clone());
+    }
+    let dir = snapshot_dir()?;
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        eprintln!("larp: crash snapshot: the folder {} cannot be made: {error}", dir.display());
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let path = dir.join(format!("vodka-{}-{now}.dmp", std::process::id()));
+    let file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("larp: crash snapshot: {} cannot be made: {error}", path.display());
+            return None;
+        }
+    };
+    let exception = MINIDUMP_EXCEPTION_INFORMATION {
+        ThreadId: unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() },
+        ExceptionPointers: info.map_or(std::ptr::null_mut(), |p| p.cast_mut()),
+        ClientPointers: 0,
+    };
+    let exception = if info.is_some() {
+        (&raw const exception).cast()
+    } else {
+        std::ptr::null()
+    };
+    // SAFETY: the process and thread are current; `file` is open for
+    // writing; `exception`, when present, points at the system's exception
+    // pointers for this report.
+    let written = unsafe {
+        MiniDumpWriteDump(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            std::process::id(),
+            file.as_raw_handle(),
+            SNAPSHOT_TYPE,
+            exception,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    drop(file);
+    if written == 0 {
+        let error = std::io::Error::last_os_error();
+        eprintln!("larp: crash snapshot: {} was not written: {error}", path.display());
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    eprintln!("larp: crash snapshot: {} written", path.display());
+    let _ = SNAPSHOT.set(path.clone());
+    Some(path)
+}
+
+fn write_snapshot_text(path: &Path, text: &str) {
+    let sidecar = path.with_extension("txt");
+    if let Err(error) = std::fs::write(&sidecar, text) {
+        eprintln!("larp: crash snapshot: {} cannot be written: {error}", sidecar.display());
+    }
 }
 
 fn append_to_log(text: &str) {
@@ -548,6 +669,7 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
     };
     // Printed line by line (a fault while unwinding must not lose the
     // lines before it), and kept for the file.
+    let snapshot = if to_file { take_snapshot(Some(info)) } else { None };
     let mut text = String::new();
     let mut line = |l: String| {
         eprintln!("{l}");
@@ -610,6 +732,12 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         let said = title_output();
         eprint!("{said}");
         text.push_str(&said);
+        if let Some(path) = snapshot.as_deref() {
+            let line = format!("  crash snapshot: {}\n", path.display());
+            eprint!("{line}");
+            text.push_str(&line);
+            write_snapshot_text(path, &text);
+        }
         append_to_log(&text);
     }
 }

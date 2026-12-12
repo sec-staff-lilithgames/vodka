@@ -2645,10 +2645,15 @@ const VIEW_SLACK: u64 = 4096;
 
 /// `count` elements of `element` bytes, and [`VIEW_SLACK`] bytes more.
 fn with_slack(count: u32, element: u64) -> u32 {
-    if element == 0 || count == 0 {
+    if element == 0 {
         return count;
     }
-    count.saturating_add(u32::try_from(VIEW_SLACK / element).unwrap_or(0))
+    // A console view with no elements is still a valid view of the element
+    // at `FirstElement`. The host refuses `NumElements == 0`; make one
+    // element so a shader that reaches the view cannot fault on a null UAV.
+    count
+        .max(1)
+        .saturating_add(u32::try_from(VIEW_SLACK / element).unwrap_or(0))
 }
 
 fn elements_inside(first: u64, count: u32, element: u64, width: u64) -> u32 {
@@ -4191,6 +4196,13 @@ mod tests {
         let uav = format_support(format).contains(D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW);
         assert!(buffer_view_ok(format, 0, 16, 0, false, 4096, false));
         assert_eq!(buffer_view_ok(format, 0, 16, 0, false, 4096, true), uav);
+    }
+
+    #[test]
+    fn zero_element_views_get_one_valid_element() {
+        assert_eq!(with_slack(0, 4), 1 + (VIEW_SLACK / 4) as u32);
+        assert!(buffer_view_ok(DXGI_FORMAT_R32_TYPELESS, 16, 1, 0, true, 4096, true));
+        assert!(!buffer_view_ok(DXGI_FORMAT_R32_TYPELESS, 4096, 1, 0, true, 4096, true));
     }
 
     #[test]

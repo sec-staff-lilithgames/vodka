@@ -46,7 +46,7 @@ Run `.\vodka.exe config` to see the active data and cache paths. On Windows they
 
 ### Default launch configuration
 
-When `vodka.exe` is started without a command, it reads `launch-default.ini` beside the executable. The file uses one `key = value` pair per line; `game`, `console`, `execute`, `stream_budget`, `card_budget` and `LARP_*` environment defaults are accepted. Explicit environment variables and normal CLI subcommands still take precedence.
+When `vodka.exe` is started without a command, it reads `launch-default.ini` beside the executable. The file uses one `key = value` pair per line; `game`, `console`, `execute`, `stream_budget`, `card_budget` and `LARP_*` environment defaults are accepted. Explicit environment variables and normal CLI subcommands still take precedence. This fork ships the machine profile at the repository root, and the release packaging copies it beside `vodka.exe`; the supported entry is therefore a no-argument launch of `vodka.exe`.
 
 ```ini
 game = F:\Games\Xbox Series Title\game_scarlett_master.exe

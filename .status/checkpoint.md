@@ -1,7 +1,8 @@
 # Current priorities
 
-- **p0 — Full crash snapshot captured successfully.** PID `19948` hit `0x887A0005`; `MiniDumpWriteDump` completed without deadlock. Valid `MDMP` dump: `F:\GTA6-cache\vodka-v0.5.5\crash-snapshots\vodka-19948-1797051529.dmp` (`25,385,857,590` bytes), sidecar text beside it, path also appended to `data\7952987A\crashes.log`.
-- **p1 — Analyze the dump next.** Use the matching `vodka.pdb` with WinDbg/cdb to extract all-thread stacks, heap/resource state, and correlate the captured GPU submission/breadcrumb text.
-- **p1 — Full dump cost.** The run spent about 56 minutes unresponsive while DbgHelp scanned ~20 GB of process memory. Later optimization: external helper-process dumper or a smaller high-value memory set.
-- **p1 — Source change.** `df48184 loader: write full process dumps on crashes` writes a full minidump plus sidecar for native exceptions, GPU failures and panics; pushed to `fork/codex/vodka-crash-diag`.
-- **p1 — Cleanup complete.** Old telemetry, stale save/backup trees, obsolete binary backups, old temporary crash files, stale warm-manifest tmp and `target\debug` were removed. Current dump, active profile, pipeline cache, release binary and PDB were preserved.
+- **p0 — NVIDIA shader-heap profile applied.** Elevated `vodka.exe nvprofile` wrote setting `0x001abc0f = 0x40000000` for the deployed executable; an unelevated recheck returns `Set` and the normal-launch warning is gone.
+- **p0 — Post-profile soak is active.** Game PID `27368` is responsive at the title/menu. Telemetry: `C:\Users\forgo\AppData\Local\vodka\telemetry\post-nvprofile-20261212-205536`. Do not call the crash fixed until a 10+ minute gameplay soak passes.
+- **p1 — Dump analysis result.** The captured dump shows `Host::relay_land` discovering device removal after landing a completed flight. The fault happened during earlier GPU execution; no DRED breadcrumbs, no D3D12 debug-layer error and no OS TDR event were captured.
+- **p1 — Next discriminator if the device removes again.** Run with `LARP_D3D12_DEBUG=1` or integrate NVIDIA Aftermath to obtain a GPU fault address/resource; the current full process dump alone cannot identify the GPU microstate.
+- **p1 — Full dump cost.** Full-memory dumps are valid but take tens of minutes on this process (~20 GB private memory). For routine testing, prefer a smaller dump mode or external helper.
+- **p1 — Git state.** Crash snapshot support is pushed on `codex/vodka-crash-diag`; matching `vodka.pdb` is deployed beside `vodka.exe`.

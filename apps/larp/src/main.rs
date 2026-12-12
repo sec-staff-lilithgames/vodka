@@ -18,9 +18,10 @@ mod subrender;
 mod translate;
 mod weather;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
@@ -49,7 +50,7 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -184,7 +185,10 @@ fn main() -> Result<()> {
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();
-    match cli.command {
+    let Some(command) = cli.command else {
+        return default_launch();
+    };
+    match command {
         Command::Inspect {
             file,
             imports,
@@ -240,6 +244,89 @@ fn main() -> Result<()> {
         Command::Config => show_config(),
         Command::Nvprofile => std::process::exit(larp_hle::nvprofile::command()),
     }
+}
+
+/// Runs the title when `vodka.exe` is opened without a subcommand. The
+/// machine-local `launch-default.ini` beside the executable supplies the
+/// game path, console and default environment. Explicit environment values
+/// win over the file, so the same executable remains usable from scripts.
+fn default_launch() -> Result<()> {
+    let exe = std::env::current_exe().context("finding vodka.exe")?;
+    let file = exe.with_file_name("launch-default.ini");
+    let text = std::fs::read_to_string(&file)
+        .with_context(|| format!("reading default launch file {}", file.display()))?;
+    let mut values = BTreeMap::new();
+    for (line_no, line) in text.lines().enumerate() {
+        let line = line.split([';', '#']).next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once('=').with_context(|| {
+            format!("{}:{}: expected key=value", file.display(), line_no + 1)
+        })?;
+        let key = key.trim().to_ascii_uppercase();
+        anyhow::ensure!(!key.is_empty(), "{}:{}: empty key", file.display(), line_no + 1);
+        values.insert(key, value.trim().trim_matches('"').to_owned());
+    }
+
+    let game = values
+        .remove("GAME")
+        .or_else(|| values.remove("EXE"))
+        .with_context(|| format!("{}: no game= entry", file.display()))?;
+    let game = PathBuf::from(game);
+    anyhow::ensure!(
+        game.is_file(),
+        "default game executable does not exist: {}",
+        game.display()
+    );
+
+    for (key, value) in &values {
+        if key.starts_with("LARP_") && std::env::var_os(key).is_none() {
+            // SAFETY: this runs on the main thread before the title and its
+            // worker threads start.
+            unsafe { std::env::set_var(key, value) };
+        }
+    }
+    if std::env::var_os("LARP_GAME_DIR").is_none() {
+        // SAFETY: same main-thread setup point as above.
+        unsafe { std::env::set_var("LARP_GAME_DIR", &game) };
+    }
+
+    let console = match values.get("CONSOLE").map(|v| v.to_ascii_lowercase()).as_deref() {
+        None | Some("series-x") => Console::SeriesX,
+        Some("series-s") => Console::SeriesS,
+        Some(other) => anyhow::bail!(
+            "{}: console is series-s or series-x, not {other}",
+            file.display()
+        ),
+    };
+    let execute = values.get("EXECUTE").map_or(true, |v| {
+        !matches!(
+            v.to_ascii_lowercase().as_str(),
+            "0" | "off" | "false" | "no"
+        )
+    });
+    let stream_budget = values
+        .get("STREAM_BUDGET")
+        .map(|v| v.parse::<u64>())
+        .transpose()
+        .context("launch-default.ini: stream_budget must be an integer")?;
+    let card_budget = values
+        .get("CARD_BUDGET")
+        .map(|v| v.parse::<u64>())
+        .transpose()
+        .context("launch-default.ini: card_budget must be an integer")?;
+
+    run::run(
+        &game,
+        Unimplemented::Trap,
+        false,
+        execute,
+        console,
+        stream_budget,
+        card_budget,
+        &[],
+    )
 }
 
 fn show_config() -> Result<()> {

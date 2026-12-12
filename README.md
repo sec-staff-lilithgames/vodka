@@ -44,6 +44,21 @@ $env:LARP_FRAME_RATE = '60'
 
 Run `.\vodka.exe config` to see the active data and cache paths. On Windows they default to `%LOCALAPPDATA%\larp\data` and `%LOCALAPPDATA%\larp\cache`. Set `LARP_DATA_DIR` and `LARP_CACHE_DIR` to use other locations outside the source checkout.
 
+### Default launch configuration
+
+When `vodka.exe` is started without a command, it reads `launch-default.ini` beside the executable. The file uses one `key = value` pair per line; `game`, `console`, `execute`, `stream_budget`, `card_budget` and `LARP_*` environment defaults are accepted. Explicit environment variables and normal CLI subcommands still take precedence.
+
+```ini
+game = F:\Games\Xbox Series Title\game_scarlett_master.exe
+console = series-s
+execute = 1
+LARP_CACHE_DIR = F:\VodkaCache
+LARP_DATA_DIR = F:\VodkaData
+LARP_UPSCALER = dlss
+LARP_UPSCALER_SCALE = 0.333
+LARP_PERF_OVERLAY = mini
+```
+
 ### Native DLSS Frame Generation on RTX 20/30/40/50 (Built-in MFG-Unlocker)
 
 On NVIDIA RTX GPUs (including RTX 20/30/40 series), the launcher integrates [Universal MFG-Unlocker v1.7.3](https://github.com/dashdogy/MFG-Unlocker) directly alongside NVIDIA Streamline so you get **native DLSS Frame Generation (2×–4×) + NVIDIA Reflex** with much higher visual quality than FSR Frame Generation:

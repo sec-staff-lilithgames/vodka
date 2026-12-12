@@ -2493,9 +2493,9 @@ pub(super) type Kept = Option<ID3D12Resource>;
 /// takes it from the sizes it reports (`larp_shader::emit::SLOT_SHIFTS`,
 /// [`HostHeap::set_shift`]): it reads the view's own bytes, and the ones
 /// before them are outside it. `None` where the bytes do not start on 4 or
-/// are not whole dwords. A view of no elements has no dwords (and is
-/// refused: left null, as the console's descriptor of no records reads
-/// nothing).
+/// are not whole dwords. A view of no elements still gets one dword, so
+/// the host accepts a valid descriptor; the later in-bounds check rejects
+/// it if its start is outside the host copy.
 fn raw_window(offset: u64, first: u64, count: u32, element: u32) -> Option<(u64, u32, u32)> {
     if element == 0 {
         return None;
@@ -2506,7 +2506,11 @@ fn raw_window(offset: u64, first: u64, count: u32, element: u32) -> Option<(u64,
         return None;
     }
     let shift = start % 16;
-    let dwords = if bytes == 0 { 0 } else { u32::try_from((shift + bytes) / 4).ok()? };
+    let dwords = if bytes == 0 {
+        1
+    } else {
+        u32::try_from((shift + bytes) / 4).ok()?
+    };
     Some(((start - shift) / 4, dwords, shift as u32))
 }
 
@@ -4201,6 +4205,7 @@ mod tests {
     #[test]
     fn zero_element_views_get_one_valid_element() {
         assert_eq!(with_slack(0, 4), 1 + (VIEW_SLACK / 4) as u32);
+        assert_eq!(raw_window(0, 16, 0, 4), Some((16, 1, 0)));
         assert!(buffer_view_ok(DXGI_FORMAT_R32_TYPELESS, 16, 1, 0, true, 4096, true));
         assert!(!buffer_view_ok(DXGI_FORMAT_R32_TYPELESS, 4096, 1, 0, true, 4096, true));
     }

@@ -1,8 +1,7 @@
 # Current priorities
 
-- **p0 — NVIDIA shader-heap profile applied.** Elevated `vodka.exe nvprofile` wrote setting `0x001abc0f = 0x40000000` for the deployed executable; an unelevated recheck returns `Set` and the normal-launch warning is gone.
-- **p0 — Post-profile soak is active.** Game PID `27368` is responsive at the title/menu. Telemetry: `C:\Users\forgo\AppData\Local\vodka\telemetry\post-nvprofile-20261212-205536`. Do not call the crash fixed until a 10+ minute gameplay soak passes.
-- **p1 — Dump analysis result.** The captured dump shows `Host::relay_land` discovering device removal after landing a completed flight. The fault happened during earlier GPU execution; no DRED breadcrumbs, no D3D12 debug-layer error and no OS TDR event were captured.
-- **p1 — Next discriminator if the device removes again.** Run with `LARP_D3D12_DEBUG=1` or integrate NVIDIA Aftermath to obtain a GPU fault address/resource; the current full process dump alone cannot identify the GPU microstate.
-- **p1 — Full dump cost.** Full-memory dumps are valid but take tens of minutes on this process (~20 GB private memory). For routine testing, prefer a smaller dump mode or external helper.
-- **p1 — Git state.** Crash snapshot support is pushed on `codex/vodka-crash-diag`; matching `vodka.pdb` is deployed beside `vodka.exe`.
+- **p0 — Post-nvprofile game is running normally.** PID `27368`, no debugger, responsive; shader-heap profile remains set.
+- **p0 — Audio software path is healthy but HDMI sink is suspect.** Default endpoint is `SGD SX8` (Intel display audio); endpoint volume is 100%, unmuted; PID 27368 has an active session at 100%, unmuted. Endpoint peak measured 0.0115–0.0530, and `xaudio2_9.dll`, `MMDevAPI`, and `AUDIOSES.dll` are loaded.
+- **p1 — HDMI monitor has no DDC volume/mute control.** The external monitor is `DISPLAY\WSX4843`; DDC/CI VCP 0x62 and 0x8D are unsupported, so Windows cannot unmute or raise physical monitor volume.
+- **p1 — User choice needed for physical output.** Keep HDMI if the monitor has speakers and its hardware volume is enabled; otherwise switch the default endpoint to Realtek speakers and restart the game.
+- **p1 — Crash diagnostics remain available.** Full dump support and matching PDB are deployed; current telemetry: `C:\Users\forgo\AppData\Local\vodka\telemetry\post-nvprofile-20261212-205536`.

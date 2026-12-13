@@ -1,7 +1,6 @@
 # Current priorities
 
-- **p0 — Upstream v0.7.0 integrated.** Merge is based on `upstream/main` `ad61e45` while preserving our crash diagnostics, manifest runtime-only fix, zero-element descriptor fixes, default launch entry, and machine profile.
-- **p0 — Merge verification passed.** `cargo check -p larp`, the focused manifest identity test, and crash reporter tests pass. Release build completed successfully.
-- **p1 — Current machine profile.** No-argument `vodka.exe` remains the fixed entry; DLSS `0.58`, TAA 2, texture detail 2, HDMI `SGD SX8`, and the NVIDIA shader-heap profile remain the current baseline.
-- **p1 — Runtime artifacts.** New v0.7.0 binary/PDB are about to be deployed; current game process will be restarted through the fixed entry.
-- **p1 — Residual risk.** Upstream added substantial GPU/audio/launcher infrastructure; runtime validation is required before calling the merge production-ready.
+- **p0 — Upstream v0.7.0 merge is complete.** Merge commit `2e75f0f` integrates `ad61e45`; the branch retains the crash snapshot, manifest scale runtime-only, descriptor fixes, default launch entry, and machine profile.
+- **p0 — Build and tests passed.** `cargo check -p larp`, manifest identity test, crash reporter tests, and release build all passed.
+- **p0 — New binary deployed and running.** Deployed SHA-256 `7C2E39537627BBDE00C46BA9B37E8A9254E2C744222B651C73F7494F174E0459`; no-argument entry launched PID `33788` with `DLSS 0.58`, TAA 2, texture detail 2, HDMI `SGD SX8`, and the NVIDIA shader-heap profile.
+- **p1 — Runtime soak pending.** Validate v0.7.0 GPU/audio behavior and the merged crash reporter during normal play before calling the merge production-ready.

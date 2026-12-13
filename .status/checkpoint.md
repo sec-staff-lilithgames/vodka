@@ -1,7 +1,7 @@
 # Current priorities
 
-- **p0 — Manifest invalidation fix is built and running.** `LARP_UPSCALER_SCALE` is now runtime-only in `pipeline/manifest.rs`; the focused manifest test passes. New binary is deployed and PID `19972` is running with the test profile.
-- **p0 — Current visual test profile is still uncommitted.** DLSS `0.58`, TAA 2, texture detail 2. The previous committed default remains DLSS `0.5`; do not commit the new profile until the user confirms the visual/performance result.
-- **p1 — Expected behavior.** The first launch after the binary change must rebuild the manifest because the executable hash changed; subsequent changes to `LARP_UPSCALER_SCALE` should reuse the manifest and only rewrite the few necessary blobs.
-- **p1 — Runtime prerequisites.** NVIDIA shader-heap profile is set; HDMI `SGD SX8` remains the default audio endpoint; no debugger is attached.
-- **p1 — Crash diagnostics remain available.** Full-minidump support and matching PDB are deployed.
+- **p0 — Upstream v0.7.0 integrated.** Merge is based on `upstream/main` `ad61e45` while preserving our crash diagnostics, manifest runtime-only fix, zero-element descriptor fixes, default launch entry, and machine profile.
+- **p0 — Merge verification passed.** `cargo check -p larp`, the focused manifest identity test, and crash reporter tests pass. Release build completed successfully.
+- **p1 — Current machine profile.** No-argument `vodka.exe` remains the fixed entry; DLSS `0.58`, TAA 2, texture detail 2, HDMI `SGD SX8`, and the NVIDIA shader-heap profile remain the current baseline.
+- **p1 — Runtime artifacts.** New v0.7.0 binary/PDB are about to be deployed; current game process will be restarted through the fixed entry.
+- **p1 — Residual risk.** Upstream added substantial GPU/audio/launcher infrastructure; runtime validation is required before calling the merge production-ready.
